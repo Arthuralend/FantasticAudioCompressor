@@ -1,0 +1,48 @@
+name: Build Fantastic Audio Compressor
+on:
+  push:
+  workflow_dispatch:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install libraries
+        run: brew install opus lame libvorbis pkgconf dylibbundler
+      - name: Cache ffmpeg
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-bin
+          key: ffmpeg-7.1.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build_ffmpeg.sh') }}
+      - name: Build ffmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: ./scripts/build_ffmpeg.sh
+      - name: Build app
+        run: ./scripts/build_app.sh
+      - name: Smoke test (encode Opus with the bundled ffmpeg)
+        run: |
+          FF="build/Fantastic Audio Compressor.app/Contents/Resources/bin/ffmpeg"
+          "$FF" -hide_banner -f lavfi -i "sine=f=440:d=3" -ac 1 -c:a libopus -b:a 24k -application voip test.opus
+          "$FF" -hide_banner -f lavfi -i "sine=f=440:d=3" -c:a aac_at -b:a 128k test.m4a
+          ls -la test.opus test.m4a
+      - name: Package (zip + dmg)
+        run: |
+          ditto -c -k --keepParent "build/Fantastic Audio Compressor.app" FantasticAudioCompressor.zip
+          mkdir dmg && cp -R "build/Fantastic Audio Compressor.app" dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname "Fantastic Audio Compressor" -srcfolder dmg -ov -format UDZO FantasticAudioCompressor.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FantasticAudioCompressor
+          path: |
+            FantasticAudioCompressor.dmg
+            FantasticAudioCompressor.zip
+      - name: Attach to release
+        if: github.event_name == 'release'
+        run: gh release upload "${{ github.event.release.tag_name }}" FantasticAudioCompressor.dmg FantasticAudioCompressor.zip --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
