@@ -27,9 +27,12 @@ jobs:
       - name: Smoke test (encode Opus with the bundled ffmpeg)
         run: |
           FF="build/Fantastic Audio Compressor.app/Contents/Resources/bin/ffmpeg"
-          "$FF" -hide_banner -f lavfi -i "sine=f=440:d=3" -ac 1 -c:a libopus -b:a 24k -application voip test.opus
-          "$FF" -hide_banner -f lavfi -i "sine=f=440:d=3" -c:a aac_at -b:a 128k test.m4a
-          ls -la test.opus test.m4a
+          say -o test.aiff "Fantastic Audio Compressor test"
+          "$FF" -hide_banner -i test.aiff -ac 1 -c:a libopus -b:a 24k -application voip test.opus
+          "$FF" -hide_banner -i test.aiff -ac 2 -c:a libopus -b:a 64k test64.opus
+          "$FF" -hide_banner -i test.aiff -c:a aac_at -b:a 128k test.m4a
+          "$FF" -hide_banner -i test.aiff -c:a libmp3lame -q:a 2 test.mp3
+          ls -la test.*
       - name: Package (zip + dmg)
         run: |
           ditto -c -k --keepParent "build/Fantastic Audio Compressor.app" FantasticAudioCompressor.zip
