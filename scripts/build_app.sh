@@ -53,7 +53,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleTypeRole</key><string>Editor</string>
     <key>LSHandlerRank</key><string>Alternate</string>
     <key>LSItemContentTypes</key><array>
-      <string>public.audio</string><string>public.folder</string>
+      <string>public.audio</string><string>public.movie</string><string>public.folder</string>
     </array>
   </dict></array>
 </dict></plist>

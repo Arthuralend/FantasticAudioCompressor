@@ -230,6 +230,19 @@ struct Bar: View {
     }
 }
 
+/// The app icon when bundled (.app), the drawn mark otherwise (swift run).
+struct AppMark: View {
+    var size: CGFloat = 36
+    private static let icon: NSImage? = Bundle.main.image(forResource: "AppIcon")
+    var body: some View {
+        if let icon = Self.icon {
+            Image(nsImage: icon).resizable().interpolation(.high).frame(width: size, height: size)
+        } else {
+            LogoMark(size: size * 0.85).frame(width: size, height: size)
+        }
+    }
+}
+
 /// App mark: terracotta tile with sound bars.
 struct LogoMark: View {
     var size: CGFloat = 34

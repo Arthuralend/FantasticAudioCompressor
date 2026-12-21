@@ -36,7 +36,7 @@ struct SettingsPanel: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            LogoMark(size: 36)
+            AppMark(size: 40)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Fantastic Audio").font(Theme.title(19)).foregroundStyle(Theme.text)
                 Text("Compressor").font(Theme.title(19)).foregroundStyle(Theme.accent)
@@ -155,6 +155,10 @@ struct SettingsPanel: View {
         Card(title: "Звук", icon: "speaker.wave.2") {
             label("Каналы")
             Segmented(options: ChannelMode.allCases, selection: s.channels) { $0 == .source ? "Исходные" : $0.title }
+            if store.s.channels == .stereo {
+                ThemedToggle(title: "Моно-файлы оставлять моно",
+                             subtitle: monoHint, isOn: s.monoHalfBitrate)
+            }
             HStack {
                 label("Частота дискретизации")
                 Spacer()
@@ -169,6 +173,16 @@ struct SettingsPanel: View {
                     .labelsHidden().fixedSize().controlSize(.small)
                 }
             }
+        }
+    }
+
+    private var monoHint: String {
+        switch store.s.format {
+        case .opus: return "Битрейт делится пополам: \(store.s.opusKbps) → \(max(6, store.s.opusKbps / 2)) кбит/с"
+        case .aac: return "Битрейт делится пополам: \(store.s.aacKbps) → \(max(32, store.s.aacKbps / 2)) кбит/с"
+        case .mp3 where store.s.mp3Mode == .cbr:
+            return "Битрейт делится пополам: \(store.s.mp3Kbps) → \(max(32, store.s.mp3Kbps / 2)) кбит/с"
+        default: return "Без искусственного второго канала"
         }
     }
 
@@ -187,6 +201,13 @@ struct SettingsPanel: View {
             }
             ThemedToggle(title: "Пропускать файлы уже в формате \(store.s.format.title)", isOn: s.skipSameFormat)
             ThemedToggle(title: "Сохранять теги и обложку", isOn: s.keepMetadata)
+            Divider().overlay(Theme.border).padding(.vertical, 2)
+            ThemedToggle(title: "Включать видеофайлы", subtitle: "MP4, MOV, MKV, AVI, WebM… — из них извлекается звук. "
+                         + "Если выключено, видео в папках не ищутся.", isOn: s.includeVideo)
+            if store.s.includeVideo && store.s.after.replaces {
+                ThemedToggle(title: "Удалять и исходные видео",
+                             subtitle: "Выключено — видео остаются, аудио сохраняется рядом", isOn: s.replaceVideo)
+            }
         }
     }
 

@@ -173,6 +173,9 @@ struct Settings: Codable, Equatable {
     var channels: ChannelMode = .source
     var sampleRate: Int = 0      // 0 = как в исходнике
     var after: AfterAction = .keepBoth
+    var monoHalfBitrate = true     // stereo mode: mono sources stay mono at half the bitrate
+    var includeVideo = false       // also take video files (audio track is extracted)
+    var replaceVideo = false       // apply "replace" modes to source videos too
     var onlyIfSmaller = false
     var skipSameFormat = false
     var keepMetadata = true
@@ -203,6 +206,9 @@ struct Settings: Codable, Equatable {
         channels = v(.channels, channels)
         sampleRate = v(.sampleRate, sampleRate)
         after = v(.after, after)
+        monoHalfBitrate = v(.monoHalfBitrate, monoHalfBitrate)
+        includeVideo = v(.includeVideo, includeVideo)
+        replaceVideo = v(.replaceVideo, replaceVideo)
         onlyIfSmaller = v(.onlyIfSmaller, onlyIfSmaller)
         skipSameFormat = v(.skipSameFormat, skipSameFormat)
         keepMetadata = v(.keepMetadata, keepMetadata)

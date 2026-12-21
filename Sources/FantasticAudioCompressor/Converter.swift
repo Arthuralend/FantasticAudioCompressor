@@ -1,7 +1,7 @@
 import Foundation
 
 enum Outcome {
-    case converted(before: Int, after: Int, output: URL)
+    case converted(before: Int, after: Int, output: URL, note: String?)
     case skipped(String)
 }
 
@@ -20,7 +20,51 @@ enum Converter {
         "voc", "w64", "rf64", "3ga", "weba",
     ]
 
+    /// Video containers: only taken when "include video" is on; their audio track is extracted.
+    static let videoExtensions: Set<String> = [
+        "mp4", "m4v", "mov", "qt", "mkv", "webm", "avi", "wmv", "asf", "flv", "f4v", "mpg", "mpeg",
+        "m2v", "vob", "ts", "mts", "m2ts", "3gp", "3g2", "ogv", "divx", "rm", "rmvb", "mxf",
+    ]
+
     static func isAudio(_ url: URL) -> Bool { inputExtensions.contains(url.pathExtension.lowercased()) }
+    static func isVideo(_ url: URL) -> Bool { videoExtensions.contains(url.pathExtension.lowercased()) }
+
+    /// Number of channels of the first audio stream (parsed from `ffmpeg -i` output), nil if unknown.
+    static func probeChannels(_ exe: URL, _ url: URL) async -> Int? {
+        guard let r = try? await FFmpegJob().run(exe, ["-hide_banner", "-nostdin", "-i", url.path], progress: { _ in }) else { return nil }
+        guard let line = r.stderr.split(separator: "\n").first(where: { $0.contains("Stream #") && $0.contains(": Audio:") }) else { return nil }
+        let parts = line.components(separatedBy: ", ")
+        guard let hz = parts.firstIndex(where: { $0.hasSuffix(" Hz") }), hz + 1 < parts.count else { return nil }
+        let layout = parts[hz + 1].trimmingCharacters(in: .whitespaces)
+        switch layout {
+        case "mono": return 1
+        case "stereo", "downmix": return 2
+        default:
+            if let n = Int(layout.split(separator: " ").first ?? ""), layout.contains("channel") { return n }
+            return 3 // 2.1, 5.1, quad …: more than stereo
+        }
+    }
+
+    /// Settings for one file: in stereo mode a mono source stays mono, and bitrate formats get half
+    /// the bitrate (48 kbit/s stereo = 2 × 24, so a mono file gets 24 kbit/s).
+    static func adapted(_ s: Settings, channels: Int?) -> (Settings, String?) {
+        guard s.channels == .stereo, s.monoHalfBitrate, channels == 1 else { return (s, nil) }
+        var e = s
+        e.channels = .mono
+        switch s.format {
+        case .opus:
+            e.opusKbps = max(6, s.opusKbps / 2)
+            return (e, "моно · \(e.opusKbps) кбит/с")
+        case .aac:
+            e.aacKbps = max(32, s.aacKbps / 2)
+            return (e, "моно · \(e.aacKbps) кбит/с")
+        case .mp3 where s.mp3Mode == .cbr:
+            e.mp3Kbps = max(32, s.mp3Kbps / 2)
+            return (e, "моно · \(e.mp3Kbps) кбит/с")
+        default:
+            return (e, "моно")
+        }
+    }
 
     // MARK: - ffmpeg arguments
 
@@ -86,13 +130,21 @@ enum Converter {
 
     /// Converts one file. Depending on `settings.after` the result is put next to the
     /// original or replaces it (the original goes to the Trash or is deleted).
-    static func process(_ url: URL, settings s: Settings, job: FFmpegJob,
+    static func process(_ url: URL, settings base: Settings, job: FFmpegJob,
                         progress: @escaping @Sendable (Double) -> Void) async throws -> Outcome {
         guard let exe = Tools.ffmpeg else { throw ConvertError(message: "ffmpeg не найден") }
         let fm = FileManager.default
+        let video = isVideo(url)
+        var s = base
+        if video && !s.replaceVideo { s.after = .keepBoth } // source videos are kept unless allowed
+        var note: String?
+        if s.channels == .stereo && s.monoHalfBitrate {
+            (s, note) = adapted(s, channels: await probeChannels(exe, url))
+            if job.isCancelled { throw CancellationError() }
+        }
         let ext = s.format.fileExtension
         let srcExt = url.pathExtension.lowercased()
-        if s.skipSameFormat, srcExt == ext || (s.format == .vorbis && srcExt == "oga") {
+        if !video, s.skipSameFormat, srcExt == ext || (s.format == .vorbis && srcExt == "oga") {
             return .skipped("Уже в формате \(s.format.title)")
         }
 
@@ -107,7 +159,7 @@ enum Converter {
         defer { try? fm.removeItem(at: workDir) }
         let tmp = workDir.appendingPathComponent("out").appendingPathExtension(ext)
 
-        let wantCover = s.keepMetadata && s.format.supportsCover
+        let wantCover = !video && s.keepMetadata && s.format.supportsCover
         var r = try await job.run(exe, arguments(input: url, output: tmp, settings: s, cover: wantCover), progress: progress)
         if job.isCancelled { throw CancellationError() }
         if r.status != 0 && wantCover { // the picture stream may be unsupported by the container — retry without it
@@ -115,7 +167,10 @@ enum Converter {
             r = try await job.run(exe, arguments(input: url, output: tmp, settings: s, cover: false), progress: progress)
             if job.isCancelled { throw CancellationError() }
         }
-        guard r.status == 0 else { throw ConvertError(message: lastError(r.stderr)) }
+        guard r.status == 0 else {
+            if r.stderr.contains("matches no streams") { throw ConvertError(message: "Нет звуковой дорожки") }
+            throw ConvertError(message: lastError(r.stderr))
+        }
 
         let after = (try fm.attributesOfItem(atPath: tmp.path)[.size] as? Int) ?? 0
         guard after > 0 else { throw ConvertError(message: "Пустой результат") }
@@ -145,7 +200,7 @@ enum Converter {
             } else if samePath {
                 // Replace in place atomically; the original is discarded.
                 _ = try fm.replaceItemAt(url, withItemAt: tmp)
-                return .converted(before: before, after: after, output: dest)
+                return .converted(before: before, after: after, output: dest, note: note)
             }
             do {
                 try fm.moveItem(at: tmp, to: dest)
@@ -155,7 +210,7 @@ enum Converter {
             }
             if s.after == .deleteOriginal { try fm.removeItem(at: url) }
         }
-        return .converted(before: before, after: after, output: dest)
+        return .converted(before: before, after: after, output: dest, note: note)
     }
 
     /// "name.opus" → "name (1).opus" … if taken.
@@ -182,8 +237,9 @@ enum Converter {
         return String((interesting ?? lines.last ?? "ошибка ffmpeg").suffix(200))
     }
 
-    /// Expands dropped files/folders into audio files (recursive, skips hidden files).
-    static func collect(_ urls: [URL]) -> [URL] {
+    /// Expands dropped files/folders into audio (and optionally video) files (recursive, skips hidden files).
+    static func collect(_ urls: [URL], includeVideo: Bool) -> [URL] {
+        let accept: (URL) -> Bool = { isAudio($0) || (includeVideo && isVideo($0)) }
         var out: [URL] = []
         let fm = FileManager.default
         for u in urls {
@@ -193,11 +249,11 @@ enum Converter {
                 let en = fm.enumerator(at: u, includingPropertiesForKeys: [.isRegularFileKey],
                                        options: [.skipsHiddenFiles, .skipsPackageDescendants])
                 while let f = en?.nextObject() as? URL {
-                    if isAudio(f), (try? f.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
+                    if accept(f), (try? f.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
                         out.append(f)
                     }
                 }
-            } else if isAudio(u) {
+            } else if accept(u) {
                 out.append(u)
             }
         }

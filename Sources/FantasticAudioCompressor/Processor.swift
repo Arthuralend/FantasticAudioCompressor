@@ -5,7 +5,7 @@ struct Item: Identifiable {
     enum Status {
         case waiting
         case working(Double)
-        case done(before: Int, after: Int, output: String)
+        case done(before: Int, after: Int, output: String, note: String?)
         case skipped(String)
         case failed(String)
         case cancelled
@@ -53,7 +53,8 @@ final class Processor: ObservableObject {
 
     func add(_ urls: [URL]) {
         Task {
-            let files = await Task.detached { Converter.collect(urls) }.value
+            let video = SettingsStore.shared.s.includeVideo
+            let files = await Task.detached { Converter.collect(urls, includeVideo: video) }.value
             guard !files.isEmpty else { return }
             let known = Set(items.filter { $0.status.isPending }.map { $0.url.standardizedFileURL.path })
             let new = files.filter { !known.contains($0.standardizedFileURL.path) }.map { Item(url: $0) }
@@ -133,9 +134,9 @@ final class Processor: ObservableObject {
                 Task { @MainActor in Processor.shared.setProgress(id, f) }
             }
             switch outcome {
-            case let .converted(b, a, out):
+            case let .converted(b, a, out, note):
                 savedBytes += b - a
-                set(id, .done(before: b, after: a, output: out.lastPathComponent))
+                set(id, .done(before: b, after: a, output: out.lastPathComponent, note: note))
             case let .skipped(why):
                 set(id, .skipped(why))
             }

@@ -108,7 +108,8 @@ struct QueueView: View {
                         Image(systemName: "waveform").font(.system(size: 34, weight: .medium)).foregroundStyle(Theme.accent)
                     }
                     Text("Перетащите аудиофайлы или папки").font(Theme.title(22)).foregroundStyle(Theme.text)
-                    Text("Вложенные папки обрабатываются целиком · MP3, WAV, FLAC, M4A, OGG, Opus, AIFF, WMA и другие")
+                    Text("Вложенные папки обрабатываются целиком · MP3, WAV, FLAC, M4A, OGG, Opus, AIFF, WMA и другие"
+                         + (store.s.includeVideo ? " · из видео (MP4, MOV, MKV…) извлекается звук" : ""))
                         .font(.system(size: 12.5)).foregroundStyle(Theme.secondary)
                         .multilineTextAlignment(.center).frame(maxWidth: 420)
                     Button("Выбрать файлы…") { openPanel() }.buttonStyle(SecondaryButtonStyle()).padding(.top, 4)
@@ -181,7 +182,7 @@ struct QueueView: View {
         p.canChooseFiles = true
         p.canChooseDirectories = true
         p.allowsMultipleSelection = true
-        p.allowedContentTypes = [.audio, .folder]
+        p.allowedContentTypes = store.s.includeVideo ? [.audio, .movie, .folder] : [.audio, .folder]
         p.prompt = "Добавить"
         p.message = "Выберите аудиофайлы или папки (вложенные папки тоже будут обработаны)"
         if p.runModal() == .OK { proc.add(p.urls) }
@@ -226,7 +227,7 @@ struct ItemRow: View {
     private var isWorking: Bool { if case .working = item.status { return true }; return false }
 
     private var subtitle: String {
-        if case let .done(_, _, out) = item.status { return "→ " + out }
+        if case let .done(_, _, out, note) = item.status { return "→ " + out + (note.map { " · " + $0 } ?? "") }
         return (item.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
     }
 
@@ -254,7 +255,7 @@ struct ItemRow: View {
             Text("в очереди").font(.system(size: 12)).foregroundStyle(Theme.tertiary)
         case let .working(p):
             Text("\(Int(p * 100))%").font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(Theme.accent)
-        case let .done(b, a, _):
+        case let .done(b, a, _, _):
             VStack(alignment: .trailing, spacing: 1) {
                 Text("\(fmt(b)) → \(fmt(a))").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.secondary)
                 Text(a <= b ? "−\(100 - a * 100 / max(b, 1))%" : "+\(a * 100 / max(b, 1) - 100)%")
@@ -273,7 +274,7 @@ struct ItemRow: View {
 
     private func reveal() {
         var url = item.url
-        if case let .done(_, _, out) = item.status { url = item.url.deletingLastPathComponent().appendingPathComponent(out) }
+        if case let .done(_, _, out, _) = item.status { url = item.url.deletingLastPathComponent().appendingPathComponent(out) }
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 }
